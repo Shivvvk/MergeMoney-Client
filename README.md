@@ -1,4 +1,6 @@
+## 🚀 Live Demo
 
+[Click Here to Explore MergeMoney](https://merge-money-client-six.vercel.app)
 # MergeMoney – Smart Expense Sharing & Management
 
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
