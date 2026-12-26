@@ -11,6 +11,7 @@ import axios from "axios";
 import { serverEndpoint } from "./config/appConfig";
 import { useSelector, useDispatch } from "react-redux";
 import { SET_USER } from "./redux/user/action";
+import Profile from "./pages/Profile";
 import Groups from "./pages/Groups";
 import GroupExpenses from "./pages/GroupExpense";
 import ManageUsers from "./pages/ManageUsers";
@@ -99,6 +100,19 @@ function App() {
                         <AppLayout>
                             <Signup />
                         </AppLayout>
+                    )
+                }
+            />
+
+            <Route
+                path="/profile"
+                element={
+                    userDetails ? (
+                        <UserLayout>
+                            <Profile />
+                        </UserLayout>
+                    ) : (
+                        <Navigate to="/login" />
                     )
                 }
             />

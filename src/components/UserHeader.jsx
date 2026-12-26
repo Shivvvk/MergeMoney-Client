@@ -84,6 +84,12 @@ function UserHeader() {
                                     </p>
                                 </li>
                                 <li>
+                                    <Link className="dropdown-item py-2 fw-medium" to="/profile">
+                                        <i className="bi bi-person me-2"></i>{" "}
+                                        My Profile
+                                    </Link>
+                                </li>
+                                <li>
                                     <Link
                                         className="dropdown-item py-2 fw-medium"
                                         to="/manage-users"
