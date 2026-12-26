@@ -5,8 +5,11 @@ import { useSelector } from "react-redux";
 import { Modal, Button, Form } from "react-bootstrap";
 import QRCode from "qrcode";
 
+const emailKey = email => email?.trim().toLowerCase();
+
 function SettlementSummary({ groupId, refreshTrigger }) {
     const user = useSelector((state) => state.userDetails);
+    const myEmail = emailKey(user?.email);
     const [settlement, setSettlement] = useState(null);
     const [payments, setPayments] = useState([]);
     const [loading, setLoading] = useState(false);
@@ -19,29 +22,27 @@ function SettlementSummary({ groupId, refreshTrigger }) {
     const [activePayment, setActivePayment] = useState(null);
     const [utrInput, setUtrInput] = useState("");
     const [copied, setCopied] = useState(false);
-    const [qrDataUrl, setQrDataUrl] = useState(null);
+    const [qr, setQr] = useState(null);
 
     // Generate local QR code entirely in browser (no external service calls)
     useEffect(() => {
         let isMounted = true;
         if (activePayment?.upiLink) {
             QRCode.toDataURL(activePayment.upiLink, {
-                width: 180,
-                margin: 2,
+                width: 360,
+                margin: 4,
                 color: {
                     dark: "#000000",
                     light: "#ffffff"
                 }
             })
                 .then((url) => {
-                    if (isMounted) setQrDataUrl(url);
+                    if (isMounted) setQr({ link: activePayment.upiLink, url });
                 })
                 .catch((err) => {
                     console.error("Local QR generation error:", err);
-                    if (isMounted) setQrDataUrl(null);
+                    if (isMounted) setQr({ link: activePayment.upiLink, url: null });
                 });
-        } else {
-            setQrDataUrl(null);
         }
         return () => {
             isMounted = false;
@@ -112,12 +113,6 @@ function SettlementSummary({ groupId, refreshTrigger }) {
             setUtrInput("");
             setShowPayModal(true);
 
-            // On mobile devices, trigger native UPI app intent
-            const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-            if (isMobile && upiLink) {
-                window.location.href = upiLink;
-            }
-
             // Refresh payment history to reflect 'pending' record
             fetchPayments();
         } catch (err) {
@@ -133,8 +128,8 @@ function SettlementSummary({ groupId, refreshTrigger }) {
         e.preventDefault();
         if (!activePayment?._id) return;
 
-        if (!utrInput || utrInput.trim().length < 6) {
-            setError("Please enter a valid UPI transaction reference (UTR) of at least 6 characters.");
+        if (!/^[a-zA-Z0-9-]{6,50}$/.test(utrInput.trim())) {
+            setError("Enter a reference of 6–50 letters, numbers or hyphens.");
             return;
         }
 
@@ -166,6 +161,7 @@ function SettlementSummary({ groupId, refreshTrigger }) {
 
     // 3. Recipient confirms received payment
     const handleConfirmPayment = async (paymentId) => {
+        if (!window.confirm("Have you checked your bank or UPI history and received this amount? Confirming updates group balances.")) return;
         setActionLoading(`confirm-${paymentId}`);
         setError(null);
         setSuccessMsg(null);
@@ -189,7 +185,15 @@ function SettlementSummary({ groupId, refreshTrigger }) {
     };
 
     // 4. Open rejection dialog
+    const resumePayment = (payment) => {
+        setError(null);
+        setActivePayment(payment);
+        setUtrInput("");
+        setShowPayModal(true);
+    };
+
     const handleOpenReject = (paymentId) => {
+        setError(null);
         setRejectPaymentId(paymentId);
         setRejectReason("");
         setShowRejectModal(true);
@@ -237,11 +241,20 @@ function SettlementSummary({ groupId, refreshTrigger }) {
 
     const balances = settlement?.balances || [];
     const settlements = settlement?.settlements || [];
-    const hasData = balances.length > 0 || settlements.length > 0;
+    const hasData = balances.some(b => b.amount > 0) || settlements.length > 0;
+
+    const currentSuggestion = settlements.find(txn =>
+        emailKey(txn.from) === myEmail && emailKey(txn.to) === emailKey(activePayment?.payeeEmail)
+    );
+    const canUseIntent = activePayment?.upiLink && currentSuggestion?.payeeHasUpi &&
+        currentSuggestion.amount >= activePayment.amount &&
+        new URLSearchParams(activePayment.upiLink.split("?")[1]).get("pa") === currentSuggestion.payeeUpiId;
+
+    const cancelling = payments.some(p => p._id === rejectPaymentId && p.status === "pending");
 
     // Filter payments awaiting confirmation for the logged-in recipient
     const paymentsAwaitingMyConfirmation = payments.filter(
-        (p) => p.status === "submitted" && p.payeeEmail === user?.email
+        (p) => p.status === "submitted" && emailKey(p.payeeEmail) === myEmail
     );
 
     return (
@@ -389,8 +402,12 @@ function SettlementSummary({ groupId, refreshTrigger }) {
                                 </h6>
                                 <div className="d-flex flex-column gap-3">
                                     {settlements.map((txn, index) => {
-                                        const isCurrentUserPayer = user?.email === txn.from;
+                                        const isCurrentUserPayer = myEmail === emailKey(txn.from);
                                         const isPayeeUpiAvailable = txn.payeeHasUpi;
+                                        const active = payments.find(p =>
+                                            emailKey(p.payerEmail) === myEmail && emailKey(p.payeeEmail) === emailKey(txn.to) &&
+                                            ["pending", "submitted"].includes(p.status)
+                                        );
 
                                         return (
                                             <div
@@ -430,7 +447,13 @@ function SettlementSummary({ groupId, refreshTrigger }) {
                                                     </span>
 
                                                     {isCurrentUserPayer ? (
-                                                        isPayeeUpiAvailable ? (
+                                                        active ? (
+                                                            <button type="button" className="btn btn-outline-primary btn-sm"
+                                                                disabled={active.status === "submitted"}
+                                                                onClick={() => resumePayment(active)}>
+                                                                {active.status === "pending" ? "Resume payment" : "Awaiting confirmation"}
+                                                            </button>
+                                                        ) : isPayeeUpiAvailable ? (
                                                             <button
                                                                 type="button"
                                                                 className="btn btn-primary btn-sm px-3"
@@ -495,8 +518,8 @@ function SettlementSummary({ groupId, refreshTrigger }) {
                                 </thead>
                                 <tbody className="small">
                                     {payments.map((p) => {
-                                        const isPayee = user?.email === p.payeeEmail;
-                                        const isPayer = user?.email === p.payerEmail;
+                                        const isPayee = myEmail === emailKey(p.payeeEmail);
+                                        const isPayer = myEmail === emailKey(p.payerEmail);
 
                                         return (
                                             <tr key={p._id}>
@@ -566,17 +589,16 @@ function SettlementSummary({ groupId, refreshTrigger }) {
 
                                                     {/* If user is payer and status is pending, allow opening modal to submit UTR */}
                                                     {isPayer && p.status === "pending" && (
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn-outline-primary btn-sm py-0 px-2"
-                                                            onClick={() => {
-                                                                setActivePayment(p);
-                                                                setUtrInput("");
-                                                                setShowPayModal(true);
-                                                            }}
-                                                        >
-                                                            Submit UTR
-                                                        </button>
+                                                        <div className="d-flex gap-2">
+                                                            <button type="button" className="btn btn-outline-primary btn-sm"
+                                                                onClick={() => resumePayment(p)}>
+                                                                Submit UTR
+                                                            </button>
+                                                            <button type="button" className="btn btn-outline-danger btn-sm"
+                                                                onClick={() => handleOpenReject(p._id)}>
+                                                                Cancel request
+                                                            </button>
+                                                        </div>
                                                     )}
                                                 </td>
                                             </tr>
@@ -598,6 +620,7 @@ function SettlementSummary({ groupId, refreshTrigger }) {
                     </Modal.Title>
                 </Modal.Header>
                 <Modal.Body>
+                    {error && <div className="alert alert-danger" role="alert">{error}</div>}
                     {activePayment && (
                         <div>
                             {/* Summary Box */}
@@ -610,17 +633,24 @@ function SettlementSummary({ groupId, refreshTrigger }) {
                             </div>
 
                             {/* QR Code and App Actions */}
-                            {activePayment.upiLink && (
+                            {!canUseIntent && (
+                                <div className="alert alert-warning">
+                                    This request no longer matches the current settlement or UPI ID.
+                                    If unpaid, cancel it in payment history and refresh. If already paid,
+                                    submit the original reference below.
+                                </div>
+                            )}
+                            {canUseIntent && (
                                 <div className="text-center mb-4">
                                     <div className="d-inline-block p-2 bg-white rounded-3 border shadow-sm mb-3">
-                                        {qrDataUrl ? (
+                                        {qr?.link === activePayment.upiLink ? (qr.url ? (
                                             <img
-                                                src={qrDataUrl}
+                                                src={qr.url}
                                                 alt="Scan to Pay with UPI"
                                                 className="img-fluid"
                                                 style={{ width: "180px", height: "180px" }}
                                             />
-                                        ) : (
+                                        ) : <span role="alert">QR unavailable. Use the UPI link below.</span>) : (
                                             <div className="d-flex align-items-center justify-content-center" style={{ width: "180px", height: "180px" }}>
                                                 <span className="spinner-border text-primary" role="status">
                                                     <span className="visually-hidden">Generating QR...</span>
@@ -655,7 +685,7 @@ function SettlementSummary({ groupId, refreshTrigger }) {
                             <div className="border-top pt-3">
                                 <div className="alert alert-info py-2 px-3 small mb-3">
                                     <i className="bi bi-info-circle me-1"></i>
-                                    <strong>Important:</strong> After completing the transfer in your UPI app, enter the 12-digit UPI Reference Number / UTR below to submit your payment for verification.
+                                    <strong>Important:</strong> After completing the transfer in your UPI app, enter the reference from your receipt. The recipient must confirm receipt manually. MergeMoney does not verify bank transfers.
                                 </div>
                                 <Form onSubmit={handleSubmitUtr}>
                                     <Form.Group className="mb-3">
@@ -702,17 +732,18 @@ function SettlementSummary({ groupId, refreshTrigger }) {
                 <Modal.Header closeButton>
                     <Modal.Title className="h5 fw-bold text-danger">
                         <i className="bi bi-x-circle me-2"></i>
-                        Reject Payment
+                        {cancelling ? "Cancel request" : "Reject Payment"}
                     </Modal.Title>
                 </Modal.Header>
                 <Form onSubmit={handleRejectPayment}>
                     <Modal.Body>
+                        {error && <div className="alert alert-danger" role="alert">{error}</div>}
                         <p className="small text-muted mb-3">
-                            Are you sure you want to reject this payment? The balance will remain outstanding.
+                            {cancelling ? "Only cancel if you have not transferred money." : "Reject this payment?"} The balance will remain outstanding.
                         </p>
                         <Form.Group>
                             <Form.Label className="small fw-bold">
-                                Reason for Rejection (Optional)
+                                Reason (Optional)
                             </Form.Label>
                             <Form.Control
                                 as="textarea"
@@ -739,7 +770,7 @@ function SettlementSummary({ groupId, refreshTrigger }) {
                                     Rejecting...
                                 </>
                             ) : (
-                                "Confirm Rejection"
+                                cancelling ? "Confirm cancellation" : "Confirm Rejection"
                             )}
                         </Button>
                     </Modal.Footer>
