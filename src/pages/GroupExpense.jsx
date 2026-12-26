@@ -1,5 +1,5 @@
 import { useParams, Link } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { serverEndpoint } from "../config/appConfig";
 import AddExpenseModal from "../components/addExpenseModal";
@@ -15,8 +15,10 @@ function GroupExpenses() {
     const [showAddExpense, setShowAddExpense] = useState(false);
     const [refreshTrigger, setRefreshTrigger] = useState(0);
 
+    const [checkingMembers, setCheckingMembers] = useState(false);
+
     // Fetch group details
-    const fetchGroupDetails = async () => {
+    const fetchGroupDetails = useCallback(async () => {
         try {
             if (!groupId) {
                 console.warn('[GroupExpenses] No groupId provided! Cannot fetch group.');
@@ -42,6 +44,7 @@ function GroupExpenses() {
             console.log('[GroupExpenses] Group data:', response.data);
             setGroup(response.data);
             setError(null);
+            return response.data;
         } catch (err) {
             console.error('[GroupExpenses] Error details:', err);
             if (err.response) {
@@ -55,10 +58,10 @@ function GroupExpenses() {
             setError("Unable to fetch group details - see console for details");
             // Don't stop loading - we can still show expenses
         }
-    };
+    }, [groupId]);
 
     // Fetch expenses for the group
-    const fetchExpenses = async () => {
+    const fetchExpenses = useCallback(async () => {
         try {
             const response = await axios.get(
                 `${serverEndpoint}/expenses/group/${groupId}`,
@@ -71,14 +74,22 @@ function GroupExpenses() {
         } finally {
             setLoading(false);
         }
-    };
+    }, [groupId]);
 
     useEffect(() => {
         if (groupId) {
             fetchGroupDetails();
             fetchExpenses();
         }
-    }, [groupId]);
+    }, [groupId, fetchGroupDetails, fetchExpenses]);
+
+    const expenseMembers = group?.expenseMembers ?? group?.membersEmail ?? [];
+    const openExpense = async () => {
+        setCheckingMembers(true);
+        const latest = await fetchGroupDetails();
+        setCheckingMembers(false);
+        if (latest) setShowAddExpense(true);
+    };
 
     const handleExpenseAdded = (newExpense) => {
         setExpenses((prevExpenses) => [newExpense, ...prevExpenses]);
@@ -132,19 +143,25 @@ function GroupExpenses() {
                     <div className="mb-3">
                         <h5>Members:</h5>
                         <div className="d-flex flex-wrap gap-2">
-                            {group.membersEmail && group.membersEmail.map((email, idx) => (
+                            {expenseMembers.map((email, idx) => (
                                 <span key={idx} className="badge bg-primary">
                                     {email}
                                 </span>
                             ))}
                         </div>
+                        {expenseMembers.length < group.membersEmail.length && (
+                            <p className="small text-muted mt-2 mb-0">
+                                Only members with active accounts can share new expenses. Previous shares stay in the settlement.
+                            </p>
+                        )}
                     </div>
 
                     <button
                         className="btn btn-primary"
-                        onClick={() => setShowAddExpense(true)}
+                        onClick={openExpense}
+                        disabled={checkingMembers}
                     >
-                        + Add Expense
+                        {checkingMembers ? "Checking members..." : "+ Add Expense"}
                     </button>
                 </div>
             )}
@@ -178,13 +195,13 @@ function GroupExpenses() {
                 )}
             </div>
 
-            <AddExpenseModal
+            {showAddExpense && <AddExpenseModal
                 show={showAddExpense}
                 onHide={() => setShowAddExpense(false)}
                 groupId={groupId}
-                groupMembers={group?.membersEmail || []}
+                groupMembers={expenseMembers}
                 onSuccess={handleExpenseAdded}
-            />
+            />}
         </div>
     );
 }

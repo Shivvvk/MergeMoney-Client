@@ -7,7 +7,9 @@ import QRCode from "qrcode";
 
 const emailKey = email => email?.trim().toLowerCase();
 
-function SettlementSummary({ groupId, refreshTrigger }) {
+function SettlementSummary({ groupId, group, refreshTrigger }) {
+    const eligible = group?.expenseMembers && new Set(group.expenseMembers.map(emailKey));
+    const historical = email => eligible && !eligible.has(emailKey(email));
     const user = useSelector((state) => state.userDetails);
     const myEmail = emailKey(user?.email);
     const [settlement, setSettlement] = useState(null);
@@ -377,7 +379,12 @@ function SettlementSummary({ groupId, refreshTrigger }) {
                                 <tbody>
                                     {balances.map((item, index) => (
                                         <tr key={index}>
-                                            <td className="fw-medium">{item.member}</td>
+                                            <td className="fw-medium">
+                                                {item.member}
+                                                {historical(item.member) && (
+                                                    <span className="badge bg-secondary ms-2">Past expenses only</span>
+                                                )}
+                                            </td>
                                             <td className="text-end">₹{item.amount.toFixed(2)}</td>
                                             <td className="text-end">
                                                 {item.amount < 0.01 ? (
@@ -403,6 +410,7 @@ function SettlementSummary({ groupId, refreshTrigger }) {
                                 <div className="d-flex flex-column gap-3">
                                     {settlements.map((txn, index) => {
                                         const isCurrentUserPayer = myEmail === emailKey(txn.from);
+                                        const pastOnly = historical(txn.from) || historical(txn.to);
                                         const isPayeeUpiAvailable = txn.payeeHasUpi;
                                         const active = payments.find(p =>
                                             emailKey(p.payerEmail) === myEmail && emailKey(p.payeeEmail) === emailKey(txn.to) &&
@@ -426,7 +434,9 @@ function SettlementSummary({ groupId, refreshTrigger }) {
                                                         </span>
                                                     </div>
                                                     <div className="d-flex align-items-center gap-2 small">
-                                                        {isPayeeUpiAvailable ? (
+                                                        {pastOnly ? (
+                                                            <span className="small text-muted">Historical balance · inactive account</span>
+                                                        ) : isPayeeUpiAvailable ? (
                                                             <span className="badge bg-success-subtle text-success border border-success-subtle">
                                                                 <i className="bi bi-qr-code me-1"></i>
                                                                 UPI: {txn.payeeUpiId}
@@ -446,7 +456,9 @@ function SettlementSummary({ groupId, refreshTrigger }) {
                                                         ₹{txn.amount.toFixed(2)}
                                                     </span>
 
-                                                    {isCurrentUserPayer ? (
+                                                    {pastOnly ? (
+                                                        <span className="badge bg-secondary">Past expenses only</span>
+                                                    ) : isCurrentUserPayer ? (
                                                         active ? (
                                                             <button type="button" className="btn btn-outline-primary btn-sm"
                                                                 disabled={active.status === "submitted"}

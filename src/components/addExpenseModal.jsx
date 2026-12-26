@@ -34,11 +34,12 @@ const calculateEqualSplit = (currentSplits, totalAmount) => {
 
 function AddExpenseModal({ show, onHide, groupId, groupMembers, onSuccess }) {
     const user = useSelector((state) => state.userDetails);
+    const defaultPayer = groupMembers.find(email => email.toLowerCase() === user?.email?.toLowerCase()) || "";
     const [formData, setFormData] = useState({
         title: "",
         description: "",
         amount: "",
-        paidBy: user?.email || "",
+        paidBy: defaultPayer,
         splitType: "equal", // equal, custom
     });
 
@@ -176,7 +177,7 @@ function AddExpenseModal({ show, onHide, groupId, groupMembers, onSuccess }) {
                     title: "",
                     description: "",
                     amount: "",
-                    paidBy: user?.email || "",
+                    paidBy: defaultPayer,
                     splitType: "equal",
                 });
                 setSplits(
